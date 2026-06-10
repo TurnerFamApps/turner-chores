@@ -135,13 +135,22 @@ function dayClean(person, dateStr, data, settings) {
 }
 function computeAllowance(person, dateStr, data, settings) {
   const { start, payday } = periodInfo(dateStr, settings);
-  const startD = parse(start), trackD = parse(settings.trackingStart), todayD = parse(iso(new Date()));
+  const startD = parse(start), trackD = parse(settings.trackingStart), todayStr = iso(new Date()), todayD = parse(todayStr);
   const days = [];
   for (let i = 0; i < 14; i++) {
     const ds = iso(addDays(startD, i)), dd = parse(ds);
     const preStart = dd < trackD, past = dd <= todayD;
-    const clean = !preStart && past ? dayClean(person, ds, data, settings) : null;
-    days.push({ ds, clean, preStart, future: !past && !preStart });
+    let clean = !preStart && past ? dayClean(person, ds, data, settings) : null;
+    let pending = false;
+    // Today is still in progress: unfinished chores don't count as a missed day
+    // (and so can't void the bonus). Only a logged, non-overridden reminder does.
+    if (ds === todayStr && clean === false) {
+      const reminded = data.reminders[ds] === true;
+      const ov = (data.overrides && data.overrides[ds]) || "none";
+      const exempt = ov === "both" || ov === person;
+      if (!(reminded && !exempt)) { clean = null; pending = true; }
+    }
+    days.push({ ds, clean, preStart, future: !past && !preStart, pending });
   }
   const cleanDays = days.filter((x) => x.clean === true).length;
   const missed = days.filter((x) => x.clean === false).length;
@@ -275,7 +284,7 @@ function AllowanceCard({ person, dateStr, data, settings }) {
         <Stat label={a.bonusPossible ? "Bonus on track" : "Bonus lost"} value={a.bonusPossible ? "+$15" : "$0"} good={a.bonusPossible} />
       </div>
       <div className="flex gap-1 mb-2">
-        {a.days.map((x, i) => (<div key={i} title={x.ds} className={`flex-1 h-6 rounded ${x.preStart ? "bg-slate-100 opacity-40" : x.future ? "bg-slate-100" : x.clean ? "bg-green-500" : "bg-red-300"}`} />))}
+        {a.days.map((x, i) => (<div key={i} title={x.ds} className={`flex-1 h-6 rounded ${x.preStart ? "bg-slate-100 opacity-40" : x.future || x.pending ? "bg-slate-100" : x.clean ? "bg-green-500" : "bg-red-300"}`} />))}
       </div>
       <div className="text-xs text-slate-500">Projected: <span className="font-semibold text-slate-700">${a.projected.toFixed(2)}</span>{a.missed > 0 && <span className="text-red-500"> · {a.missed} day{a.missed > 1 ? "s" : ""} lost</span>}</div>
     </div>
